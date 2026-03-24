@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>QuantumShield — Encrypt</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+:root{--bg:#030a0f;--panel:#060f18;--border:#0d2a3a;--accent:#00e5ff;--accent2:#00ff9d;--accent3:#ff4d6d;--warn:#ffb700;--text:#c8e6f0;--muted:#4a7a8a;}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:'Exo 2',sans-serif;font-weight:300;min-height:100vh;overflow-x:hidden;}
+body::before{content:'';position:fixed;inset:0;z-index:0;background-image:linear-gradient(rgba(0,229,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.03) 1px,transparent 1px);background-size:40px 40px;animation:gridMove 20s linear infinite;}
+@keyframes gridMove{to{background-position:40px 40px;}}
+body::after{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.05) 2px,rgba(0,0,0,.05) 4px);}
+
+/* NAV */
+nav{position:relative;z-index:10;display:flex;align-items:center;gap:0;border-bottom:1px solid var(--border);background:rgba(3,10,15,.9);backdrop-filter:blur(12px);padding:0 32px;}
+.nav-brand{display:flex;align-items:center;gap:12px;padding:14px 0;margin-right:32px;}
+.nav-brand svg{width:28px;height:28px;filter:drop-shadow(0 0 8px var(--accent));}
+.nav-brand span{font-size:1.1rem;font-weight:900;letter-spacing:.1em;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+.nav-link{display:flex;align-items:center;gap:8px;padding:18px 20px;font-size:.78rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent;transition:all .2s;}
+.nav-link:hover{color:var(--text);}
+.nav-link.active{color:var(--accent);border-bottom-color:var(--accent);}
+.nav-link .dot{width:6px;height:6px;border-radius:50%;background:var(--accent2);animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.nav-right{margin-left:auto;font-family:'Share Tech Mono',monospace;font-size:.65rem;color:var(--muted);display:flex;align-items:center;gap:8px;}
+
+.app{position:relative;z-index:1;max-width:1000px;margin:0 auto;padding:32px 24px 60px;}
+
+/* PIPELINE */
+.pipeline{display:flex;align-items:center;margin-bottom:32px;padding:0 4px;}
+.step{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;position:relative;}
+.step:not(:last-child)::after{content:'';position:absolute;top:17px;left:calc(50% + 20px);width:calc(100% - 40px);height:1px;background:var(--border);transition:background .5s;}
+.step.done:not(:last-child)::after{background:linear-gradient(90deg,var(--accent2),var(--border));}
+.step.active:not(:last-child)::after{background:linear-gradient(90deg,var(--accent),var(--border));}
+.step-icon{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:.78rem;transition:all .4s;background:var(--panel);color:var(--muted);font-family:'Share Tech Mono',monospace;}
+.step.active .step-icon{border-color:var(--accent);color:var(--accent);box-shadow:0 0 16px rgba(0,229,255,.4);animation:sPulse 1.5s infinite;}
+.step.done .step-icon{border-color:var(--accent2);color:var(--accent2);background:rgba(0,255,157,.08);box-shadow:0 0 10px rgba(0,255,157,.25);}
+@keyframes sPulse{0%,100%{box-shadow:0 0 16px rgba(0,229,255,.35)}50%{box-shadow:0 0 26px rgba(0,229,255,.65)}}
+.step-label{font-size:.58rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:center;transition:color .4s;}
+.step.active .step-label{color:var(--accent);}
+.step.done .step-label{color:var(--accent2);}
+
+/* CARDS */
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:26px;margin-bottom:18px;position:relative;overflow:hidden;transition:border-color .3s;}
+.card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:0;transition:opacity .4s;}
+.card.active{border-color:rgba(0,229,255,.3);}
+.card.active::before{opacity:1;}
+.card.done{border-color:rgba(0,255,157,.2);}
+.card.done::before{background:linear-gradient(90deg,transparent,var(--accent2),transparent);opacity:.6;}
+.card-header{display:flex;align-items:center;gap:11px;margin-bottom:18px;}
+.card-num{font-family:'Share Tech Mono',monospace;font-size:.62rem;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid var(--border);padding:3px 8px;border-radius:4px;letter-spacing:.1em;}
+.card-title{font-size:.95rem;font-weight:700;letter-spacing:.05em;}
+.card-badge{margin-left:auto;font-family:'Share Tech Mono',monospace;font-size:.58rem;padding:3px 10px;border-radius:20px;border:1px solid;letter-spacing:.1em;text-transform:uppercase;}
+.badge-pending{color:var(--muted);border-color:var(--border);}
+.badge-active{color:var(--accent);border-color:var(--accent);animation:bPulse 1.5s infinite;}
+.badge-done{color:var(--accent2);border-color:var(--accent2);background:rgba(0,255,157,.07);}
+.badge-error{color:var(--accent3);border-color:var(--accent3);}
+@keyframes bPulse{0%,100%{opacity:1}50%{opacity:.4}}
+.section-note{font-size:.72rem;color:var(--muted);line-height:1.6;margin-bottom:4px;}
+
+/* INPUT */
+.input-row{display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
+.inp{background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-family:'Exo 2',sans-serif;font-size:.85rem;flex:1;min-width:200px;outline:none;transition:border-color .2s;}
+.inp:focus{border-color:rgba(0,229,255,.4);}
+.inp::placeholder{color:var(--muted);}
+
+/* UPLOAD */
+.upload-zone{border:2px dashed var(--border);border-radius:10px;padding:36px 20px;text-align:center;cursor:pointer;transition:all .3s;position:relative;background:rgba(0,229,255,.02);}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--accent);background:rgba(0,229,255,.06);}
+.upload-zone input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+.upload-icon{font-size:2.2rem;margin-bottom:10px;}
+.upload-title{font-size:.95rem;font-weight:600;margin-bottom:5px;}
+.upload-sub{font-size:.75rem;color:var(--muted);}
+.upload-formats{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin-top:12px;}
+.fmt-tag{font-family:'Share Tech Mono',monospace;font-size:.6rem;padding:2px 8px;border-radius:4px;background:rgba(0,229,255,.08);color:var(--accent);border:1px solid rgba(0,229,255,.2);}
+.file-chosen{display:flex;align-items:center;gap:12px;background:rgba(0,229,255,.05);border:1px solid rgba(0,229,255,.2);border-radius:8px;padding:11px 15px;margin-top:11px;}
+.file-chosen-name{font-family:'Share Tech Mono',monospace;font-size:.78rem;color:var(--accent);flex:1;}
+.file-chosen-size{font-size:.7rem;color:var(--muted);}
+
+/* BUTTONS */
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 24px;border-radius:8px;border:none;font-family:'Exo 2',sans-serif;font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:all .25s;position:relative;overflow:hidden;}
+.btn:disabled{opacity:.35;cursor:not-allowed;}
+.btn-primary{background:linear-gradient(135deg,rgba(0,229,255,.15),rgba(0,229,255,.07));color:var(--accent);border:1px solid rgba(0,229,255,.4);box-shadow:0 0 18px rgba(0,229,255,.1);}
+.btn-primary:not(:disabled):hover{box-shadow:0 0 28px rgba(0,229,255,.3);border-color:var(--accent);}
+.btn-success{background:linear-gradient(135deg,rgba(0,255,157,.15),rgba(0,255,157,.07));color:var(--accent2);border:1px solid rgba(0,255,157,.4);}
+.btn-success:not(:disabled):hover{box-shadow:0 0 28px rgba(0,255,157,.3);}
+.btn-row{display:flex;gap:11px;flex-wrap:wrap;margin-top:16px;}
+
+/* INFO GRID */
+.info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:14px;}
+.info-cell{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:8px;padding:12px 14px;}
+.info-cell-label{font-family:'Share Tech Mono',monospace;font-size:.58rem;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin-bottom:5px;}
+.info-cell-value{font-size:.85rem;font-weight:600;word-break:break-all;}
+.val-accent{color:var(--accent);}.val-accent2{color:var(--accent2);}.val-warn{color:var(--warn);}
+
+/* STORAGE FILES */
+.storage-grid{display:flex;flex-direction:column;gap:7px;margin-top:12px;}
+.storage-file{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:8px;padding:9px 13px;animation:fileSlide .4s ease forwards;opacity:0;transform:translateX(-10px);}
+@keyframes fileSlide{to{opacity:1;transform:none;}}
+.file-icon{font-size:1rem;}
+.file-name{font-family:'Share Tech Mono',monospace;font-size:.72rem;flex:1;}
+.file-size{font-family:'Share Tech Mono',monospace;font-size:.62rem;color:var(--muted);}
+.file-safe{font-size:.58rem;padding:2px 8px;border-radius:10px;font-weight:700;letter-spacing:.08em;background:rgba(0,255,157,.1);color:var(--accent2);border:1px solid rgba(0,255,157,.25);}
+
+/* PREDICTIONS */
+.pred-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:.8rem;}
+.pred-table th{font-family:'Share Tech Mono',monospace;font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:8px 11px;border-bottom:1px solid var(--border);text-align:left;}
+.pred-table td{padding:9px 11px;border-bottom:1px solid rgba(255,255,255,.04);}
+.pred-table tr:last-child td{border-bottom:none;}
+.pred-label{display:inline-flex;align-items:center;padding:2px 11px;border-radius:20px;font-weight:700;font-size:.72rem;letter-spacing:.06em;}
+.pred-setosa{background:rgba(0,229,255,.1);color:var(--accent);border:1px solid rgba(0,229,255,.3);}
+.pred-versicolor{background:rgba(0,255,157,.1);color:var(--accent2);border:1px solid rgba(0,255,157,.3);}
+.pred-virginica{background:rgba(255,183,0,.1);color:var(--warn);border:1px solid rgba(255,183,0,.3);}
+.conf-bar{height:3px;border-radius:2px;margin-top:4px;background:linear-gradient(90deg,var(--accent2),var(--accent));}
+
+/* TERM LOG */
+.term-log{background:#010d13;border:1px solid var(--border);border-radius:8px;padding:14px;margin-top:12px;font-family:'Share Tech Mono',monospace;font-size:.7rem;max-height:160px;overflow-y:auto;line-height:1.8;}
+.term-log::-webkit-scrollbar{width:3px;}
+.term-log::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+.log-ok{color:var(--accent2);}.log-info{color:var(--accent);}.log-warn{color:var(--warn);}.log-err{color:var(--accent3);}.log-dim{color:var(--muted);}
+
+/* METRICS */
+.metrics{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;}
+.metric{display:flex;flex-direction:column;align-items:center;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:96px;}
+.metric-val{font-family:'Share Tech Mono',monospace;font-size:1rem;font-weight:700;color:var(--accent);}
+.metric-lbl{font-size:.58rem;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-top:3px;}
+
+/* VERIFY */
+.verify-row{display:flex;align-items:center;gap:10px;padding:10px 13px;border-radius:8px;border:1px solid;margin-top:9px;font-size:.8rem;font-weight:600;}
+.verify-ok{border-color:rgba(0,255,157,.3);background:rgba(0,255,157,.07);color:var(--accent2);}
+.verify-bad{border-color:rgba(255,77,109,.3);background:rgba(255,77,109,.07);color:var(--accent3);}
+
+/* ALERT */
+.alert{padding:11px 15px;border-radius:8px;font-size:.8rem;display:flex;align-items:flex-start;gap:9px;margin-top:12px;}
+.alert-info{background:rgba(0,229,255,.07);border:1px solid rgba(0,229,255,.2);color:var(--accent);}
+.alert-err{background:rgba(255,77,109,.07);border:1px solid rgba(255,77,109,.22);color:#ff8fa0;}
+
+/* SPINNER */
+.spinner{width:13px;height:13px;border-radius:50%;border:2px solid rgba(0,229,255,.2);border-top-color:var(--accent);animation:spin .7s linear infinite;display:inline-block;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* VAULT LINK BANNER */
+.vault-banner{display:flex;align-items:center;justify-content:space-between;background:rgba(0,255,157,.05);border:1px solid rgba(0,255,157,.2);border-radius:10px;padding:14px 20px;margin-bottom:24px;font-size:.82rem;}
+.vault-banner a{color:var(--accent2);text-decoration:none;font-weight:700;letter-spacing:.06em;display:flex;align-items:center;gap:6px;}
+.vault-banner a:hover{text-decoration:underline;}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-brand">
+    <svg viewBox="0 0 52 60" fill="none"><path d="M26 2L4 12V30C4 42.5 13.5 53.5 26 58C38.5 53.5 48 42.5 48 30V12L26 2Z" fill="rgba(0,229,255,.08)" stroke="#00e5ff" stroke-width="1.5"/><path d="M19 30L24 35L33 25" stroke="#00ff9d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>QUANTUMSHIELD</span>
+  </div>
+  <a class="nav-link active" href="/">🔐 Encrypt</a>
+  <a class="nav-link" href="/vault">🗄️ Vault</a>
+  <div class="nav-right"><div class="dot"></div> SYSTEM ONLINE</div>
+</nav>
+
+<div class="app">
+
+  <!-- PIPELINE -->
+  <div class="pipeline" style="margin-top:8px;">
+    <div class="step active" id="step1"><div class="step-icon">01</div><div class="step-label">Key Gen</div></div>
+    <div class="step" id="step2"><div class="step-icon">02</div><div class="step-label">Upload</div></div>
+    <div class="step" id="step3"><div class="step-icon">03</div><div class="step-label">Encrypt</div></div>
+    <div class="step" id="step4"><div class="step-icon">04</div><div class="step-label">Storage</div></div>
+    <div class="step" id="step5"><div class="step-icon">05</div><div class="step-label">Decrypt</div></div>
+    <div class="step" id="step6"><div class="step-icon">06</div><div class="step-label">Inference</div></div>
+  </div>
+
+  <!-- CARD 1: KEY GEN -->
+  <div class="card active" id="card1">
+    <div class="card-header">
+      <span class="card-num">STEP 01</span>
+      <span class="card-title">ML-KEM-768 Key Generation</span>
+      <span class="card-badge badge-active" id="badge1">READY</span>
+    </div>
+    <p class="section-note">Generate a post-quantum key pair (NIST FIPS 203). The private key stays in memory — never stored to disk.</p>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btnKeygen" onclick="generateKeys()">
+        <span id="keygenBtnContent">⚡ Generate PQC Key Pair</span>
+      </button>
+    </div>
+    <div id="keygenResult" style="display:none">
+      <div class="info-grid" id="keygenGrid"></div>
+      <div class="term-log" id="keygenLog"></div>
+    </div>
+  </div>
+
+  <!-- CARD 2: UPLOAD + ENCRYPT -->
+  <div class="card" id="card2">
+    <div class="card-header">
+      <span class="card-num">STEP 02 — 03</span>
+      <span class="card-title">Upload & Encrypt Model</span>
+      <span class="card-badge badge-pending" id="badge2">LOCKED</span>
+    </div>
+    <p class="section-note">Give your model a name, upload the file, then encrypt it. The encrypted model will be saved to the Vault.</p>
+
+    <div class="input-row">
+      <input class="inp" id="modelNameInput" placeholder="Model name (e.g. Iris Classifier v1)" maxlength="60"/>
+    </div>
+
+    <div class="upload-zone" id="uploadZone" ondragover="onDrag(event,true)" ondragleave="onDrag(event,false)" ondrop="onDrop(event)">
+      <input type="file" id="fileInput" onchange="onFileChosen()" accept=".pkl,.joblib,.onnx,.pt,.pth,.h5,.bin,.model"/>
+      <div class="upload-icon">🔐</div>
+      <div class="upload-title">Drop your model file here</div>
+      <div class="upload-sub">or click to browse</div>
+      <div class="upload-formats">
+        <span class="fmt-tag">.pkl</span><span class="fmt-tag">.joblib</span>
+        <span class="fmt-tag">.onnx</span><span class="fmt-tag">.pt</span>
+        <span class="fmt-tag">.pth</span><span class="fmt-tag">.h5</span>
+      </div>
+    </div>
+    <div id="fileChosen" style="display:none" class="file-chosen">
+      <span>📄</span>
+      <span class="file-chosen-name" id="chosenName">—</span>
+      <span class="file-chosen-size" id="chosenSize">—</span>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btnEncrypt" onclick="encryptModel()" disabled>
+        <span id="encBtnContent">🔒 Encrypt & Save to Vault</span>
+      </button>
+    </div>
+    <div id="encryptResult" style="display:none">
+      <div class="info-grid" id="encGrid"></div>
+      <div class="term-log" id="encLog"></div>
+    </div>
+  </div>
+
+  <!-- CARD 3: STORAGE -->
+  <div class="card" id="card3">
+    <div class="card-header">
+      <span class="card-num">STEP 04</span>
+      <span class="card-title">Untrusted Storage</span>
+      <span class="card-badge badge-pending" id="badge3">WAITING</span>
+    </div>
+    <p class="section-note">All files below are in simulated cloud storage. An attacker reading every file still cannot decrypt the model without the private key.</p>
+    <div id="storageGrid" class="storage-grid"></div>
+    <div id="hndlAlert" style="display:none" class="alert alert-info">
+      <span>⚠️</span>
+      <span><strong>HNDL Scenario:</strong> Adversary harvests files today. In 10–20 years they try Shor's algorithm. ML-KEM-768 uses Module-LWE — <strong>no known quantum attack.</strong> Model stays protected. ✓</span>
+    </div>
+  </div>
+
+  <!-- CARD 4: DECRYPT + INFER -->
+  <div class="card" id="card4">
+    <div class="card-header">
+      <span class="card-num">STEP 05 — 06</span>
+      <span class="card-title">Authorised Decryption & Inference</span>
+      <span class="card-badge badge-pending" id="badge4">LOCKED</span>
+    </div>
+    <p class="section-note">Only the ML-KEM private key holder can decrypt. After decapsulation the model is authenticated, decrypted, and ready for inference.</p>
+    <div class="btn-row">
+      <button class="btn btn-success" id="btnDecrypt" onclick="decryptModel()" disabled>
+        <span id="decBtnContent">🔓 Authorise & Decrypt</span>
+      </button>
+    </div>
+    <div id="decryptResult" style="display:none">
+      <div id="verifyRow"></div>
+      <div class="metrics" id="decMetrics"></div>
+      <div class="term-log" id="decLog"></div>
+    </div>
+    <div id="inferenceResult" style="display:none">
+      <div style="margin:18px 0 8px;font-family:'Share Tech Mono',monospace;font-size:.62rem;color:var(--muted);letter-spacing:.1em;">INFERENCE OUTPUT</div>
+      <table class="pred-table" id="predTable">
+        <thead><tr><th>#</th><th>Sepal L</th><th>Sepal W</th><th>Petal L</th><th>Petal W</th><th>Prediction</th><th>Confidence</th></tr></thead>
+        <tbody id="predBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- VAULT LINK -->
+  <div id="vaultBanner" style="display:none" class="vault-banner">
+    <span>✅ Model encrypted and saved to the Vault!</span>
+    <a href="/vault">View Vault →</a>
+  </div>
+
+</div>
+
+<script>
+let sessionId = null, chosenFile = null;
+
+function setStep(n,s){document.getElementById('step'+n).className='step '+s;}
+function setCard(n,s){document.getElementById('card'+n).className='card '+s;}
+function setBadge(n,t,c){const b=document.getElementById('badge'+n);b.textContent=t;b.className='card-badge '+c;}
+function log(id,msg,cls='log-info'){const el=document.getElementById(id);const d=document.createElement('div');d.className=cls;const ts=new Date().toLocaleTimeString('en-US',{hour12:false});d.textContent=`[${ts}] ${msg}`;el.appendChild(d);el.scrollTop=el.scrollHeight;}
+function fmt(n){return Number(n).toLocaleString();}
+function fmtMs(ms){return ms<1?ms.toFixed(3)+' ms':ms.toFixed(1)+' ms';}
+function infoCell(l,v,c=''){return`<div class="info-cell"><div class="info-cell-label">${l}</div><div class="info-cell-value ${c}">${v}</div></div>`;}
+function showSpinner(b,c,t){document.getElementById(b).disabled=true;document.getElementById(c).innerHTML=`<span class="spinner"></span> ${t}`;}
+function restoreBtn(b,c,h){document.getElementById(b).disabled=false;document.getElementById(c).innerHTML=h;}
+
+function onDrag(e,on){e.preventDefault();document.getElementById('uploadZone').classList.toggle('drag',on);}
+function onDrop(e){e.preventDefault();document.getElementById('uploadZone').classList.remove('drag');if(e.dataTransfer.files.length){document.getElementById('fileInput').files=e.dataTransfer.files;onFileChosen();}}
+function onFileChosen(){const f=document.getElementById('fileInput').files[0];if(!f)return;chosenFile=f;document.getElementById('chosenName').textContent=f.name;document.getElementById('chosenSize').textContent=fmt(f.size)+' bytes';document.getElementById('fileChosen').style.display='flex';if(!document.getElementById('modelNameInput').value)document.getElementById('modelNameInput').value=f.name.replace(/\.[^.]+$/,'');if(sessionId)document.getElementById('btnEncrypt').disabled=false;}
+
+async function generateKeys(){
+  showSpinner('btnKeygen','keygenBtnContent','Generating keypair...');
+  setBadge(1,'RUNNING','badge-active');
+  try{
+    const res=await fetch('/api/generate-keys',{method:'POST'});
+    const d=await res.json();
+    if(d.error)throw new Error(d.error);
+    sessionId=d.session_id;
+    document.getElementById('keygenResult').style.display='block';
+    document.getElementById('keygenGrid').innerHTML=
+      infoCell('Algorithm',d.algorithm,'val-accent')+
+      infoCell('Security Level',d.security_level,'val-accent2')+
+      infoCell('Public Key',d.public_key_size+' bytes','val-accent')+
+      infoCell('Private Key',d.private_key_size+' bytes','val-warn')+
+      infoCell('KeyGen Time',fmtMs(d.keygen_ms),'val-accent2')+
+      infoCell('Session',d.session_id,'');
+    log('keygenLog','ML-KEM-768 keypair generated','log-ok');
+    log('keygenLog','Public key: '+d.public_key_hex,'log-info');
+    log('keygenLog','Private key: [IN MEMORY ONLY — NEVER STORED]','log-warn');
+    setStep(1,'done');setStep(2,'active');setCard(1,'done');setCard(2,'active');
+    setBadge(1,'DONE ✓','badge-done');setBadge(2,'READY','badge-active');
+    restoreBtn('btnKeygen','keygenBtnContent','✓ Keys Generated');
+    document.getElementById('btnKeygen').disabled=true;
+    if(chosenFile)document.getElementById('btnEncrypt').disabled=false;
+  }catch(e){
+    setBadge(1,'ERROR','badge-error');
+    document.getElementById('keygenResult').style.display='block';
+    document.getElementById('keygenGrid').innerHTML=`<div class="alert alert-err">⚠ ${e.message}</div>`;
+    restoreBtn('btnKeygen','keygenBtnContent','⚡ Generate PQC Key Pair');
+  }
+}
+
+async function encryptModel(){
+  if(!chosenFile||!sessionId)return;
+  showSpinner('btnEncrypt','encBtnContent','Encrypting...');
+  setBadge(2,'RUNNING','badge-active');
+  const fd=new FormData();
+  fd.append('file',chosenFile);
+  fd.append('session_id',sessionId);
+  fd.append('model_name',document.getElementById('modelNameInput').value.trim());
+  try{
+    const res=await fetch('/api/encrypt',{method:'POST',body:fd});
+    const d=await res.json();
+    if(d.error)throw new Error(d.error);
+    document.getElementById('encryptResult').style.display='block';
+    document.getElementById('encGrid').innerHTML=
+      infoCell('Original Size',fmt(d.original_size)+' B','val-accent')+
+      infoCell('Encrypted Size',fmt(d.encrypted_size)+' B','val-accent')+
+      infoCell('SHA-256',d.sha256.slice(0,20)+'...', '')+
+      infoCell('AES Key',d.aes_key_preview,'val-warn')+
+      infoCell('AES Encrypt',fmtMs(d.enc_ms),'val-accent2')+
+      infoCell('KEM Encaps',fmtMs(d.encaps_ms),'val-accent2');
+    log('encLog','Model uploaded: '+d.filename+' ('+fmt(d.original_size)+' bytes)','log-ok');
+    log('encLog','AES-256-GCM encryption complete','log-ok');
+    log('encLog','AES key wrapped with ML-KEM shared secret','log-info');
+    log('encLog','Model saved to Vault with ID: '+d.model_id,'log-ok');
+    const sg=document.getElementById('storageGrid');sg.innerHTML='';
+    d.storage_files.forEach((f,i)=>{
+      setTimeout(()=>{
+        const div=document.createElement('div');div.className='storage-file';div.style.animationDelay=(i*80)+'ms';
+        div.innerHTML=`<span class="file-icon">🗄️</span><span class="file-name">${f.name}</span><span class="file-size">${fmt(f.size)} bytes</span><span class="file-safe">PUBLIC-SAFE</span>`;
+        sg.appendChild(div);
+      },i*90);
+    });
+    setTimeout(()=>{document.getElementById('hndlAlert').style.display='flex';},d.storage_files.length*90+200);
+    setStep(2,'done');setStep(3,'done');setStep(4,'done');setStep(5,'active');
+    setCard(2,'done');setCard(3,'done');setCard(4,'active');
+    setBadge(2,'DONE ✓','badge-done');setBadge(3,'STORED','badge-done');setBadge(4,'READY','badge-active');
+    restoreBtn('btnEncrypt','encBtnContent','✓ Encrypted');
+    document.getElementById('btnEncrypt').disabled=true;
+    document.getElementById('btnDecrypt').disabled=false;
+    document.getElementById('vaultBanner').style.display='flex';
+  }catch(e){
+    setBadge(2,'ERROR','badge-error');
+    document.getElementById('encryptResult').style.display='block';
+    document.getElementById('encGrid').innerHTML=`<div class="alert alert-err">⚠ ${e.message}</div>`;
+    restoreBtn('btnEncrypt','encBtnContent','🔒 Encrypt & Save to Vault');
+  }
+}
+
+async function decryptModel(){
+  if(!sessionId)return;
+  showSpinner('btnDecrypt','decBtnContent','Decapsulating & Decrypting...');
+  setBadge(4,'RUNNING','badge-active');
+  try{
+    const res=await fetch('/api/decrypt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:sessionId})});
+    const d=await res.json();
+    if(d.error)throw new Error(d.error);
+    document.getElementById('decryptResult').style.display='block';
+    document.getElementById('verifyRow').innerHTML=d.sha256_match
+      ?`<div class="verify-row verify-ok">✓ Integrity Verified — SHA-256 matches. No tampering detected.</div>`
+      :`<div class="verify-row verify-bad">✗ Integrity FAILED — SHA-256 mismatch!</div>`;
+    document.getElementById('decMetrics').innerHTML=
+      `<div class="metric"><div class="metric-val">${fmtMs(d.decaps_ms)}</div><div class="metric-lbl">KEM Decaps</div></div>`+
+      `<div class="metric"><div class="metric-val">${fmtMs(d.dec_ms)}</div><div class="metric-lbl">AES Decrypt</div></div>`+
+      `<div class="metric"><div class="metric-val">${fmt(d.model_size)} B</div><div class="metric-lbl">Model Size</div></div>`;
+    log('decLog','Authorised access granted','log-ok');
+    log('decLog','ML-KEM decapsulation complete','log-info');
+    log('decLog','AES-256-GCM decryption successful','log-ok');
+    log('decLog','SHA-256 integrity: '+(d.sha256_match?'PASS ✓':'FAIL ✗'),d.sha256_match?'log-ok':'log-err');
+    if(d.predictions&&d.predictions.length>0){
+      document.getElementById('inferenceResult').style.display='block';
+      const colors={setosa:'pred-setosa',versicolor:'pred-versicolor',virginica:'pred-virginica'};
+      document.getElementById('predBody').innerHTML=d.predictions.map(p=>{
+        const cls=colors[p.prediction]||'';
+        const f=p.features;const vals=Object.values(f);
+        return`<tr><td style="color:var(--muted);font-family:'Share Tech Mono',monospace">${p.sample}</td><td>${vals[0]}</td><td>${vals[1]}</td><td>${vals[2]}</td><td>${vals[3]}</td><td><span class="pred-label ${cls}">${p.prediction.toUpperCase()}</span></td><td>${p.confidence!==null?`<span style="font-family:'Share Tech Mono',monospace;font-size:.73rem;color:var(--accent2)">${p.confidence}%</span><div class="conf-bar" style="width:${p.confidence}%"></div>`:'—'}</td></tr>`;
+      }).join('');
+      log('decLog','Inference: '+d.predictions.length+' predictions complete','log-ok');
+    }
+    setStep(5,'done');setStep(6,'done');setCard(4,'done');
+    setBadge(4,'DONE ✓','badge-done');
+    restoreBtn('btnDecrypt','decBtnContent','✓ Decrypted & Verified');
+    document.getElementById('btnDecrypt').disabled=true;
+  }catch(e){
+    setBadge(4,'ERROR','badge-error');
+    document.getElementById('decryptResult').style.display='block';
+    document.getElementById('verifyRow').innerHTML=`<div class="alert alert-err">⚠ ${e.message}</div>`;
+    restoreBtn('btnDecrypt','decBtnContent','🔓 Authorise & Decrypt');
+  }
+}
+</script>
+</body>
+</html>
