@@ -1,14 +1,11 @@
-[
-  {
-    "model_id": "229bd1c6fac4",
-    "name": "demo_iris_model (1)",
-    "filename": "demo_iris_model_1.pkl",
-    "size_bytes": 177879,
-    "sha256": "061594cc6ebcd0966a467e3baf75fdc0a2fd9d9820340de098355f53f40ae6f3",
-    "enc_size": 177879,
-    "algorithm": "AES-256-GCM + ML-KEM-768",
-    "timestamp": "2026-03-24 20:09:44",
-    "enc_ms": 1.348,
-    "encaps_ms": 49.55
+{
+  "8ad4be2e79cb": {
+    "name": "model5_iris_gradientboost.pkl",
+    "model_id": "8ad4be2e79cb",
+    "fingerprint": "6866a51db31a522e5c8d9cfbe2a364dab83490d344876845f2d2f0f3f08d0b38",
+    "size_bytes": 205897,
+    "enc_size_bytes": 205897,
+    "algorithm": "ML-KEM-768 + AES-256-GCM",
+    "created_at": "2026-03-24T20:43:10"
   }
-]
+}

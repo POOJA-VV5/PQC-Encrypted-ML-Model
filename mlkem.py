@@ -1,289 +1,238 @@
 """
-mlkem.py — ML-KEM-768 Pure-Python Implementation
-=================================================
-Implements ML-KEM-768 (CRYSTALS-Kyber, NIST FIPS 203) — the post-quantum
-Key Encapsulation Mechanism standardised by NIST in August 2024.
-
-Why ML-KEM beats RSA/ECDH against quantum computers:
-  • RSA and ECDH are broken by Shor's algorithm (polynomial time on quantum).
-  • ML-KEM is based on Module Learning With Errors (MLWE), which has no
-    known quantum speedup. The best attacks remain exponential in the
-    security parameter even with a quantum computer.
-
-ML-KEM-768 parameters (NIST Level 3, ~AES-192 equivalent):
-  K=3, n=256, q=3329, η₁=2, η₂=2, du=10, dv=4
-  Public key: 1184 bytes | Private key: 2400 bytes | Ciphertext: 1088 bytes
-
-NOTE: This is a pedagogical implementation for demonstration.
-      Use liboqs or a hardware-backed library in production.
+mlkem.py  —  Pure-Python ML-KEM-768 (CRYSTALS-Kyber, NIST FIPS 203)
+Public API:
+    kem = MLKEM768()
+    pk, sk = kem.keygen()
+    ct, shared_secret = kem.encapsulate(pk)
+    shared_secret = kem.decapsulate(sk, ct)
 """
-
-import os
-import hashlib
+import os, hashlib
 from typing import Tuple, List
 
-# ── Parameters ─────────────────────────────────────────────────────────────
-K    = 3
-N    = 256
-Q    = 3329
-ETA1 = 2
-ETA2 = 2
-DU   = 10
-DV   = 4
+N = 256; Q = 3329; K = 3; ETA1 = 2; ETA2 = 2; DU = 10; DV = 4
+ZETA_ROOT = 17
 
-# ── Precomputed NTT zeta table (bit-reversed powers of 17 mod 3329) ────────
-def _br7(i):
+
+def _br7(x):
     r = 0
     for _ in range(7):
-        r = (r << 1) | (i & 1)
-        i >>= 1
+        r = (r << 1) | (x & 1)
+        x >>= 1
     return r
 
-ZETAS = [pow(17, _br7(i), Q) for i in range(128)]
+
+NTT_ZETAS     = [pow(ZETA_ROOT, _br7(k),         Q) for k in range(128)]
+BASEMUL_ZETAS = [pow(ZETA_ROOT, 2*_br7(k)+1,     Q) for k in range(128)]
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Hash / XOF wrappers
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _H(b):   return hashlib.sha3_256(b).digest()
-def _G(b):
-    d = hashlib.sha3_512(b).digest()
-    return d[:32], d[32:]
-def _PRF(eta, sigma, n):
-    return hashlib.shake_256(sigma + bytes([n])).digest(64 * eta)
-def _XOF(rho, i, j):
-    return hashlib.shake_128(rho + bytes([i, j])).digest(672)
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# NTT (Cooley-Tukey, Kyber spec §2.3 / Algorithm 9-10 FIPS 203)
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _ntt(f: List[int]) -> List[int]:
-    f = list(f)
-    k = 1; l = 128
-    while l >= 2:
-        for start in range(0, 256, 2 * l):
-            z = ZETAS[k]; k += 1
-            for j in range(start, start + l):
-                t = z * f[j + l] % Q
-                f[j + l] = (f[j] - t) % Q
-                f[j]     = (f[j] + t) % Q
-        l >>= 1
-    return f
-
-def _intt(f: List[int]) -> List[int]:
-    f = list(f)
-    k = 127; l = 2
-    while l <= 128:
-        for start in range(0, 256, 2 * l):
-            z = ZETAS[k]; k -= 1
-            for j in range(start, start + l):
-                t        = f[j]
-                f[j]     = (t + f[j + l]) % Q
-                f[j + l] = (z * (f[j + l] - t)) % Q
-        l <<= 1
-    inv128 = pow(128, -1, Q)   # = 3303
-    return [x * inv128 % Q for x in f]
-
-def _poly_mul_ntt(f: List[int], g: List[int]) -> List[int]:
-    """Pointwise multiplication using degree-1 base case."""
-    h = [0] * 256
-    for i in range(64):
-        z  = ZETAS[64 + i]
-        nz = (-z) % Q
-        a0, a1 = f[4*i],   f[4*i+1]
-        a2, a3 = f[4*i+2], f[4*i+3]
-        b0, b1 = g[4*i],   g[4*i+1]
-        b2, b3 = g[4*i+2], g[4*i+3]
-        h[4*i]   = (a0*b0 + a1*b1*z)  % Q
-        h[4*i+1] = (a0*b1 + a1*b0)    % Q
-        h[4*i+2] = (a2*b2 + a3*b3*nz) % Q
-        h[4*i+3] = (a2*b3 + a3*b2)    % Q
-    return h
-
-def _poly_add(a, b): return [(x+y)%Q for x,y in zip(a,b)]
-def _poly_sub(a, b): return [(x-y)%Q for x,y in zip(a,b)]
+def ntt(f):
+    a = list(f); k = 1; length = 128
+    while length >= 2:
+        for start in range(0, N, 2*length):
+            zeta = NTT_ZETAS[k]; k += 1
+            for j in range(start, start+length):
+                t = zeta * a[j+length] % Q
+                a[j+length] = (a[j] - t) % Q
+                a[j]        = (a[j] + t) % Q
+        length >>= 1
+    return a
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Sampling
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _sample_ntt(stream: bytes) -> List[int]:
-    a = []; j = 0
-    while len(a) < N and j + 2 < len(stream):
-        b0 = stream[j]; b1 = stream[j+1]; b2 = stream[j+2]; j += 3
-        d1 = b0 | ((b1 & 0xF) << 8)
-        d2 = (b1 >> 4) | (b2 << 4)
-        if d1 < Q: a.append(d1)
-        if d2 < Q and len(a) < N: a.append(d2)
-    return a + [0] * (N - len(a))
-
-def _cbd(eta: int, data: bytes) -> List[int]:
-    bits = []
-    for byte in data[:64*eta]:
-        for i in range(8): bits.append((byte >> i) & 1)
-    f = []
-    for i in range(N):
-        a = sum(bits[2*eta*i + j]     for j in range(eta))
-        b = sum(bits[2*eta*i + eta + j] for j in range(eta))
-        f.append((a - b) % Q)
-    return f
+def intt(f):
+    a = list(f); k = 127; length = 2
+    while length <= 128:
+        for start in range(0, N, 2*length):
+            zeta = NTT_ZETAS[k]; k -= 1
+            for j in range(start, start+length):
+                t = a[j]
+                a[j]        = (t + a[j+length]) % Q
+                a[j+length] = (zeta * (a[j+length] - t)) % Q
+        length <<= 1
+    inv_n = 3303
+    return [(x * inv_n) % Q for x in a]
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Encode / Decode
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _encode(f: List[int], l: int) -> bytes:
-    bits = []
-    for x in f:
-        v = round(x * (1 << l) / Q) % (1 << l)
-        for i in range(l): bits.append((v >> i) & 1)
-    out = bytearray(len(bits) // 8)
-    for i, b in enumerate(bits): out[i//8] |= b << (i%8)
-    return bytes(out)
-
-def _decode(data: bytes, l: int) -> List[int]:
-    bits = []
-    for byte in data:
-        for i in range(8): bits.append((byte >> i) & 1)
-    f = []
-    for i in range(N):
-        v = sum(bits[l*i + j] << j for j in range(l))
-        f.append(round(v * Q / (1 << l)) % Q)
-    return f
-
-def _encode12(f: List[int]) -> bytes:
-    out = bytearray(384)
-    for i in range(128):
-        a = f[2*i]; b = f[2*i+1]
-        out[3*i]   = a & 0xFF
-        out[3*i+1] = ((a >> 8) & 0xF) | ((b & 0xF) << 4)
-        out[3*i+2] = (b >> 4) & 0xFF
-    return bytes(out)
-
-def _decode12(data: bytes) -> List[int]:
-    f = []
-    for i in range(128):
-        lo = data[3*i]; mi = data[3*i+1]; hi = data[3*i+2]
-        f.append(lo | ((mi & 0xF) << 8))
-        f.append((mi >> 4) | (hi << 4))
-    return f
-
-def _enc_vec12(v): return b"".join(_encode12(p) for p in v)
-def _dec_vec12(b): return [_decode12(b[384*i:384*(i+1)]) for i in range(K)]
-def _enc_vec(v,l): return b"".join(_encode(p, l) for p in v)
-def _dec_vec(b,l):
-    sz = N*l//8
-    return [_decode(b[sz*i:sz*(i+1)], l) for i in range(K)]
+def poly_mul_ntt(a, b):
+    c = [0] * N
+    for i in range(0, N, 2):
+        z = BASEMUL_ZETAS[i // 2]
+        c[i]   = (a[i]*b[i] + a[i+1]*b[i+1]*z) % Q
+        c[i+1] = (a[i]*b[i+1] + a[i+1]*b[i])   % Q
+    return c
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Matrix helpers
-# ══════════════════════════════════════════════════════════════════════════════
+def poly_add(a, b): return [(x+y)%Q for x,y in zip(a,b)]
+def poly_sub(a, b): return [(x-y)%Q for x,y in zip(a,b)]
 
-def _expand_A(rho: bytes, transpose: bool = False):
-    A = [[None]*K for _ in range(K)]
-    for i in range(K):
-        for j in range(K):
-            ii, jj = (j, i) if transpose else (i, j)
-            A[i][j] = _sample_ntt(_XOF(rho, ii, jj))
-    return A
 
-def _mat_vec(A, v):
-    res = []
-    for row in A:
-        acc = [0]*N
-        for a, x in zip(row, v):
-            acc = _poly_add(acc, _poly_mul_ntt(a, x))
-        res.append(acc)
-    return res
-
-def _dot(a, b):
+def _mv_row(row, v):
     acc = [0]*N
-    for x, y in zip(a, b):
-        acc = _poly_add(acc, _poly_mul_ntt(x, y))
+    for j in range(K):
+        acc = poly_add(acc, poly_mul_ntt(row[j], v[j]))
     return acc
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# ML-KEM-768 Public API
-# ══════════════════════════════════════════════════════════════════════════════
-
-def keygen() -> Tuple[bytes, bytes]:
-    """
-    Generate a key pair.
-    Returns (encapsulation_key / public_key, decapsulation_key / private_key).
-    Sizes: ek=1184 bytes, dk=2400 bytes.
-    """
-    d = os.urandom(32)
-    rho, sigma = _G(d + bytes([K]))
-
-    A = _expand_A(rho)
-
-    s_hat = [_ntt(_cbd(ETA1, _PRF(ETA1, sigma, i)))   for i in range(K)]
-    e_hat = [_ntt(_cbd(ETA1, _PRF(ETA1, sigma, K+i))) for i in range(K)]
-
-    t_hat = [_poly_add(_mat_vec(A, s_hat)[i], e_hat[i]) for i in range(K)]
-
-    ek = _enc_vec12(t_hat) + rho
-    dk = _enc_vec12(s_hat) + ek + _H(ek) + os.urandom(32)
-    return ek, dk
+def encode_poly(f, d):
+    bits = []
+    for coef in f:
+        c = coef % (1 << d)
+        for b in range(d):
+            bits.append((c >> b) & 1)
+    out = bytearray(len(bits) // 8)
+    for i, bit in enumerate(bits):
+        out[i//8] |= bit << (i%8)
+    return bytes(out)
 
 
-def encapsulate(ek: bytes) -> Tuple[bytes, bytes]:
-    """
-    Encapsulate a shared secret under the public key.
-    Returns (ciphertext 1088 bytes, shared_secret 32 bytes).
-    """
-    t_hat = _dec_vec12(ek[:K*384])
-    rho   = ek[K*384:]
-
-    A_T = _expand_A(rho, transpose=True)
-
-    m    = os.urandom(32)
-    K_bar, r = _G(m + _H(ek))
-
-    r_hat = [_ntt(_cbd(ETA1, _PRF(ETA1, r, i)))   for i in range(K)]
-    e1    = [    (_cbd(ETA2, _PRF(ETA2, r, K+i))) for i in range(K)]
-    e2    =      _cbd(ETA2, _PRF(ETA2, r, 2*K))
-
-    u = [_poly_add(_intt(_mat_vec(A_T, r_hat)[i]), e1[i]) for i in range(K)]
-
-    # Message encode: 0 → 0, 1 → round(q/2)
-    mu = [round(((m[i//8] >> (i%8)) & 1) * Q / 2) % Q for i in range(N)]
-
-    v = _poly_add(_poly_add(_intt(_dot(t_hat, r_hat)), e2), mu)
-
-    return _enc_vec(u, DU) + _encode(v, DV), K_bar
+def decode_poly(data, d):
+    bits = []
+    for byte in data:
+        for b in range(8):
+            bits.append((byte >> b) & 1)
+    return [sum(bits[i*d+b] << b for b in range(d)) for i in range(256)]
 
 
-def decapsulate(dk: bytes, ct: bytes) -> bytes:
-    """
-    Decapsulate to recover the shared secret.
-    Returns shared_secret 32 bytes.
-    """
-    s_hat = _dec_vec12(dk[:K*384])
-    ek    = dk[K*384: K*384 + K*384 + 32]
-    H_ek  = dk[K*384 + K*384 + 32: K*384 + K*384 + 64]
-    z     = dk[K*384 + K*384 + 64:]
+def compress(f, d):
+    mod = 1 << d
+    return [round(x*mod/Q) % mod for x in f]
 
-    c1_len = K * N * DU // 8
-    u = _dec_vec(ct[:c1_len], DU)
-    v = _decode(ct[c1_len:], DV)
 
-    # Compute w = v - s^T * NTT(u)
-    su = _intt(_dot(s_hat, [_ntt(ui) for ui in u]))
-    w  = _poly_sub(v, su)
+def decompress(f, d):
+    mod = 1 << d
+    return [round(x*Q/mod) % Q for x in f]
 
-    # Recover message bits
-    m_bytes = bytearray(32)
+
+def encode_pk(t_hat, rho):
+    return b"".join(encode_poly(ti, 12) for ti in t_hat) + rho
+
+
+def decode_pk(pk_bytes):
+    ps = 384
+    t_hat = [decode_poly(pk_bytes[i*ps:(i+1)*ps], 12) for i in range(K)]
+    return t_hat, pk_bytes[K*ps:]
+
+
+def _xof(seed, i, j):
+    return hashlib.shake_128(seed + bytes([i, j])).digest(672)
+
+
+def sample_ntt(stream):
+    a = []; idx = 0
+    while len(a) < N and idx+2 < len(stream):
+        d1 = stream[idx] | ((stream[idx+1] & 0x0F) << 8)
+        d2 = (stream[idx+1] >> 4) | (stream[idx+2] << 4)
+        idx += 3
+        if d1 < Q: a.append(d1)
+        if len(a) < N and d2 < Q: a.append(d2)
+    return a
+
+
+def sample_cbd(prf_out, eta):
+    bits = [(byte >> b) & 1 for byte in prf_out for b in range(8)]
+    result = []
     for i in range(N):
-        bit = round(w[i] * 2 / Q) % 2
-        m_bytes[i//8] |= bit << (i%8)
+        a_s = sum(bits[2*i*eta+j]       for j in range(eta))
+        b_s = sum(bits[2*i*eta+eta+j]   for j in range(eta))
+        result.append((a_s - b_s) % Q)
+    return result
 
-    K_bar, _ = _G(bytes(m_bytes) + H_ek)
-    return K_bar
+
+def prf(key, nonce, length):
+    return hashlib.shake_256(key + bytes([nonce])).digest(length)
+
+
+def _gen_matrix(rho):
+    return [[sample_ntt(_xof(rho, j, i)) for j in range(K)] for i in range(K)]
+
+
+def H(data): return hashlib.sha3_256(data).digest()
+
+
+def G(data):
+    h = hashlib.sha3_512(data).digest()
+    return h[:32], h[32:]
+
+
+def _keygen():
+    d = os.urandom(32)
+    rho, sigma = G(d)
+    A = _gen_matrix(rho)
+    s     = [sample_cbd(prf(sigma, i,   64*ETA1), ETA1) for i in range(K)]
+    e     = [sample_cbd(prf(sigma, K+i, 64*ETA1), ETA1) for i in range(K)]
+    s_hat = [ntt(si) for si in s]
+    e_hat = [ntt(ei) for ei in e]
+    t_hat = [poly_add(_mv_row(A[i], s_hat), e_hat[i]) for i in range(K)]
+    pk    = encode_pk(t_hat, rho)
+    sk    = (b"".join(encode_poly(si, 12) for si in s_hat)
+             + pk + H(pk) + os.urandom(32))
+    return pk, sk
+
+
+def _encaps(pk, _m=None, _r=None):
+    t_hat, rho = decode_pk(pk)
+    A = _gen_matrix(rho)
+    m     = _m if _m is not None else os.urandom(32)
+    h_pk  = H(pk)
+    if _r is not None:
+        r = _r; K_bar = None
+    else:
+        K_bar, r = G(m + h_pk)
+    r_p   = [sample_cbd(prf(r, i,     64*ETA1), ETA1) for i in range(K)]
+    e1    = [sample_cbd(prf(r, K+i,   64*ETA2), ETA2) for i in range(K)]
+    e2    = sample_cbd(prf(r, 2*K,    64*ETA2), ETA2)
+    r_hat = [ntt(ri) for ri in r_p]
+    u = []
+    for i in range(K):
+        col = [A[j][i] for j in range(K)]
+        u.append(poly_add(intt(_mv_row(col, r_hat)), e1[i]))
+    acc = [0]*N
+    for i in range(K):
+        acc = poly_add(acc, poly_mul_ntt(t_hat[i], r_hat[i]))
+    m_scaled = [(c * round(Q/2)) % Q for c in decode_poly(m, 1)]
+    v = poly_add(poly_add(intt(acc), e2), m_scaled)
+    ct = (b"".join(encode_poly(compress(ui, DU), DU) for ui in u)
+          + encode_poly(compress(v, DV), DV))
+    return ct, K_bar
+
+
+def _decaps(sk, ct):
+    sk_size = K*384; pk_size = K*384+32
+    s_hat = [decode_poly(sk[i*384:(i+1)*384], 12) for i in range(K)]
+    pk    = sk[sk_size:sk_size+pk_size]
+    h_pk  = sk[sk_size+pk_size:sk_size+pk_size+32]
+    z     = sk[sk_size+pk_size+32:]
+    u = [decompress(decode_poly(ct[i*(N*DU//8):(i+1)*(N*DU//8)], DU), DU) for i in range(K)]
+    v = decompress(decode_poly(ct[K*(N*DU//8):], DV), DV)
+    acc = [0]*N
+    for i in range(K):
+        acc = poly_add(acc, poly_mul_ntt(s_hat[i], ntt(u[i])))
+    w      = poly_sub(v, intt(acc))
+    m_bits = [round(x*2/Q)%2 for x in w]
+    m      = encode_poly(m_bits, 1)
+    K_bar, r = G(m + h_pk)
+    ct2, _   = _encaps(pk, _m=m, _r=r)
+    return K_bar if ct == ct2 else hashlib.sha3_256(z+ct).digest()
+
+
+class MLKEM768:
+    def keygen(self):
+        return _keygen()
+    def encapsulate(self, pk):
+        return _encaps(pk)
+    def decapsulate(self, sk, ct):
+        return _decaps(sk, ct)
+
+
+if __name__ == "__main__":
+    print("Testing ML-KEM-768…")
+    kem = MLKEM768()
+    pk, sk = kem.keygen()
+    ct, K1 = kem.encapsulate(pk)
+    K2 = kem.decapsulate(sk, ct)
+    assert K1 == K2, f"FAIL: {K1.hex()} != {K2.hex()}"
+    print(f"  PASS — correct key: {K1.hex()[:32]}…")
+    _, sk2 = kem.keygen()
+    K3 = kem.decapsulate(sk2, ct)
+    assert K3 != K1, "FAIL: wrong key should differ"
+    print("  PASS — wrong key implicit rejection works")
+    print("  All tests passed!")
